@@ -1,0 +1,1968 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MISIÓN SENTINEL // CONTROL DE TELEMETRÍA</title>
+
+  <!-- Tipografías: Inter (lectura clara en proyector) y JetBrains Mono (telemetría, reloj y datos) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            spaceBg: '#070A0F',
+            panelBg: '#0E131B',
+            cardBg: '#161E2B',
+            borderLine: '#243044',
+            nominal: '#00E676',
+            caution: '#FFB300',
+            critical: '#FF3B30',
+            telemetry: '#00D8FF',
+            textMain: '#F8FAFC',
+            textMuted: '#94A3B8',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Fondo aeroespacial oscuro con cuadrícula técnica sutil */
+    body {
+      background-color: #070A0F;
+      background-image:
+        linear-gradient(rgba(36, 48, 68, 0.22) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(36, 48, 68, 0.22) 1px, transparent 1px);
+      background-size: 44px 44px;
+      color: #F8FAFC;
+      overflow-x: hidden;
+    }
+
+    /* Paneles y tarjetas de telemetría */
+    .telemetry-panel {
+      background-color: #0E131B;
+      border: 1px solid #243044;
+      box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.75);
+    }
+
+    .telemetry-card {
+      background-color: #161E2B;
+      border: 1px solid #243044;
+    }
+
+    /* Resplandores estrictos por estado */
+    .glow-nominal { box-shadow: 0 0 20px rgba(0, 230, 118, 0.24); }
+    .glow-caution { box-shadow: 0 0 20px rgba(255, 179, 0, 0.26); }
+    .glow-critical { box-shadow: 0 0 22px rgba(255, 59, 48, 0.35); }
+    .glow-telemetry { box-shadow: 0 0 20px rgba(0, 216, 255, 0.25); }
+
+    /* Transición limpia entre pantallas */
+    @keyframes panelEnter {
+      0% { opacity: 0; transform: translateY(10px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .panel-enter {
+      animation: panelEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Radar SVG animado */
+    @keyframes radarSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .radar-sweep {
+      transform-origin: 160px 160px;
+      animation: radarSpin 4.2s linear infinite;
+    }
+
+    /* Parpadeo crítico para estado de 1 vida y alerta en pantalla */
+    @keyframes criticalBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .blink-critical {
+      animation: criticalBlink 0.85s ease-in-out infinite;
+    }
+
+    @keyframes screenShake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-10px, -4px); }
+      40% { transform: translate(10px, 4px); }
+      60% { transform: translate(-7px, 3px); }
+      80% { transform: translate(7px, -3px); }
+    }
+    .shake-alert {
+      animation: screenShake 0.45s ease-in-out both;
+    }
+
+    @keyframes timerPulseRed {
+      0%, 100% { background-color: rgba(255, 59, 48, 0.16); border-color: #FF3B30; }
+      50% { background-color: rgba(255, 59, 48, 0.42); border-color: #FF3B30; }
+    }
+    .timer-expired {
+      animation: timerPulseRed 0.45s ease-in-out 5;
+    }
+
+    /* Barras del ecualizador para Audio 5s */
+    @keyframes eqPulse {
+      0%, 100% { height: 25%; }
+      50% { height: 100%; }
+    }
+    .eq-bar {
+      animation: eqPulse 0.4s ease-in-out infinite;
+    }
+
+    /* Scrollbar discreto estilo consola */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #070A0F; }
+    ::-webkit-scrollbar-thumb { background: #243044; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #00D8FF; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-telemetry/30 selection:text-white">
+
+  <!-- CAPA DE ALERTA CRÍTICA (-1 VIDA) -->
+  <div id="critical-overlay" class="fixed inset-0 pointer-events-none z-50 opacity-0 transition-opacity duration-200 flex items-center justify-center p-4" style="background: rgba(255, 59, 48, 0.18); box-shadow: inset 0 0 140px rgba(255, 59, 48, 0.85);">
+    <div class="px-8 py-5 rounded-2xl bg-[#0E131B]/95 border-2 border-critical text-center space-y-1 shadow-2xl">
+      <div class="font-mono text-xs sm:text-sm font-bold text-critical tracking-widest uppercase">TELEMETRÍA // IMPACTO DETECTADO</div>
+      <div class="font-mono text-2xl sm:text-4xl font-black text-white tracking-wider uppercase">ALERTA CRÍTICA: -1 VIDA</div>
+    </div>
+  </div>
+
+  <!-- TOAST DE NOTIFICACIÓN (REEMPLAZA alert/confirm) -->
+  <div id="toast-box" class="fixed bottom-20 right-4 z-50 hidden px-4 py-3 rounded-xl bg-panelBg border border-telemetry text-sm font-mono text-textMain shadow-2xl"></div>
+
+  <!-- MODAL: TRIPULACIÓN (6 CONDUCTORES SIN ACTUACIÓN) -->
+  <div id="crew-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-spaceBg/85 backdrop-blur-sm p-4">
+    <div class="telemetry-panel rounded-2xl max-w-3xl w-full p-6 sm:p-7 max-h-[90vh] overflow-y-auto space-y-5 border-telemetry/40">
+      <div class="flex items-center justify-between gap-4 border-b border-borderLine pb-4">
+        <div>
+          <div class="font-mono text-xs font-bold text-telemetry tracking-widest uppercase">MANIFIESTO DE VUELO // SIN ACTUACIÓN</div>
+          <h3 class="text-xl sm:text-2xl font-black text-textMain mt-0.5">Tripulación de Misión (6 Conductores)</h3>
+        </div>
+        <button onclick="closeCrewModal()" class="p-2 rounded-xl bg-cardBg hover:bg-borderLine text-textMuted hover:text-white transition" aria-label="Cerrar">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="telemetry-card rounded-xl p-4 space-y-1 border-l-2 border-telemetry">
+          <div class="font-mono text-xs font-bold text-telemetry uppercase">01 // Control de Misión (Compu)</div>
+          <p class="text-sm text-textMain">Maneja la pantalla, vidas, reloj y sonidos durante toda la exposición.</p>
+        </div>
+        <div class="telemetry-card rounded-xl p-4 space-y-1 border-l-2 border-nominal">
+          <div class="font-mono text-xs font-bold text-nominal uppercase">02 // Piloto (Navegación)</div>
+          <p class="text-sm text-textMain">Dirige la fase de cómo llegaron a la isla y la votación de entrada del salón.</p>
+        </div>
+        <div class="telemetry-card rounded-xl p-4 space-y-1 border-l-2 border-caution">
+          <div class="font-mono text-xs font-bold text-caution uppercase">03 // Especialista Artistas I (P1–P4)</div>
+          <p class="text-sm text-textMain">Dirige preguntas cerradas, frecuencia y escala del 1 al 5 del módulo Artistas.</p>
+        </div>
+        <div class="telemetry-card rounded-xl p-4 space-y-1 border-l-2 border-caution">
+          <div class="font-mono text-xs font-bold text-caution uppercase">04 // Especialista Artistas II (P5–P8)</div>
+          <p class="text-sm text-textMain">Dirige preguntas abiertas (con Audio 5s), opción múltiple y nivel de respeto.</p>
+        </div>
+        <div class="telemetry-card rounded-xl p-4 space-y-1 border-l-2 border-telemetry">
+          <div class="font-mono text-xs font-bold text-telemetry uppercase">05 // Especialista Impuestos I (P1–P4)</div>
+          <p class="text-sm text-textMain">Dirige las preguntas de liderazgo y reparto de la caza/cosecha.</p>
+        </div>
+        <div class="telemetry-card rounded-xl p-4 space-y-1 border-l-2 border-nominal">
+          <div class="font-mono text-xs font-bold text-nominal uppercase">06 // Especialista Impuestos II (P5–P8)</div>
+          <p class="text-sm text-textMain">Dirige protección social, sanción, porcentaje y da el cierre final.</p>
+        </div>
+      </div>
+
+      <div class="telemetry-card rounded-xl p-3.5 flex flex-wrap gap-x-5 gap-y-1.5 text-xs font-mono text-textMuted">
+        <span><strong class="text-telemetry">← / →</strong> Cambiar pantalla</span>
+        <span><strong class="text-critical">X</strong> Alerta (-1 vida)</span>
+        <span><strong class="text-nominal">C</strong> Sonido Nominal</span>
+        <span><strong class="text-caution">T</strong> Play/Pausa Reloj</span>
+        <span><strong class="text-telemetry">F</strong> Pantalla Completa</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRMACIÓN DE REINICIO (SIN confirm()) -->
+  <div id="reset-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-spaceBg/85 backdrop-blur-sm p-4">
+    <div class="telemetry-panel rounded-2xl max-w-md w-full p-6 space-y-4 border-caution/50">
+      <div class="font-mono text-xs font-bold text-caution tracking-widest uppercase">CONFIRMACIÓN DEL SISTEMA</div>
+      <h3 class="text-xl font-black text-textMain">¿Reiniciar toda la misión?</h3>
+      <p class="text-sm text-textMuted">Se restaurarán las 3 vidas, el temporizador y todas las respuestas registradas en Artistas e Impuestos.</p>
+      <div class="flex items-center justify-end gap-3 pt-2">
+        <button onclick="closeResetModal()" class="px-4 py-2.5 rounded-xl bg-cardBg hover:bg-borderLine text-textMain text-sm font-bold transition">Cancelar</button>
+        <button onclick="confirmResetMission()" class="px-4 py-2.5 rounded-xl bg-critical hover:bg-red-500 text-white text-sm font-bold transition">Sí, Reiniciar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA SUPERIOR FIJA (STICKY - NUNCA TAPA EL CONTENIDO) -->
+  <header class="sticky top-0 z-40 bg-panelBg/95 backdrop-blur-md border-b border-borderLine">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 space-y-2">
+      <!-- Fila principal del HUD -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+
+        <!-- 1. INDICADOR DE ESTADO + INTEGRIDAD (3 VIDAS) -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Badge dinámico NOMINAL / PRECAUCIÓN / ALERTA CRÍTICA / SEÑAL PERDIDA -->
+          <div id="hud-status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono text-xs font-extrabold tracking-wider">
+            <span id="hud-status-dot" class="w-2.5 h-2.5 rounded-full"></span>
+            <span id="hud-status-text">NOMINAL</span>
+          </div>
+
+          <!-- Bloques de integridad (3 vidas) + controles -->
+          <div class="flex items-center gap-1.5 bg-cardBg border border-borderLine rounded-xl px-2.5 py-1">
+            <span class="font-mono text-[11px] text-textMuted hidden sm:inline mr-1">VIDAS</span>
+            <div id="hud-lives-bars" class="flex items-center gap-1"></div>
+            <button onclick="triggerCriticalAlert()" title="Restar 1 vida y activar Alerta Crítica (Tecla X)" class="ml-1.5 px-2.5 py-1 rounded-lg bg-critical/20 hover:bg-critical/35 border border-critical/60 text-critical hover:text-white font-mono text-xs font-bold transition active:scale-95">
+              -1 ALERTA
+            </button>
+            <button onclick="addLife()" title="Restaurar 1 vida" class="px-2 py-1 rounded-lg bg-panelBg hover:bg-nominal/20 border border-borderLine hover:border-nominal/60 text-textMuted hover:text-nominal font-mono text-xs font-bold transition active:scale-95">
+              +1
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. TEMPORIZADOR TÁCTICO -->
+        <div id="hud-timer-box" class="flex items-center gap-1.5 bg-cardBg border border-borderLine rounded-xl px-2.5 py-1 transition-colors">
+          <span id="hud-timer-display" class="font-mono font-extrabold text-lg sm:text-xl text-textMain min-w-[3rem] text-center">15s</span>
+          <button onclick="setTimer(5, false)" class="px-2 py-1 rounded-lg bg-panelBg hover:border-telemetry border border-borderLine font-mono text-xs font-bold text-textMuted hover:text-telemetry transition">5s</button>
+          <button onclick="setTimer(15, false)" class="px-2 py-1 rounded-lg bg-panelBg hover:border-telemetry border border-borderLine font-mono text-xs font-bold text-textMuted hover:text-telemetry transition">15s</button>
+          <button onclick="setTimer(30, false)" class="px-2 py-1 rounded-lg bg-panelBg hover:border-telemetry border border-borderLine font-mono text-xs font-bold text-textMuted hover:text-telemetry transition">30s</button>
+          <button id="btn-timer-toggle" onclick="toggleTimer()" title="Play / Pausa (Tecla T)" class="p-1.5 rounded-lg bg-telemetry/20 hover:bg-telemetry/35 border border-telemetry/50 text-telemetry transition" aria-label="Iniciar o pausar reloj">
+            <svg id="icon-timer-play" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="icon-timer-pause" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+          </button>
+          <button onclick="resetTimer()" title="Reiniciar reloj" class="p-1.5 rounded-lg bg-panelBg hover:bg-borderLine border border-borderLine text-textMuted hover:text-white transition" aria-label="Reiniciar reloj">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- 3. SOUNDBOARD + TRIPULACIÓN + PANTALLA COMPLETA + REINICIAR -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <!-- Sonidos rápidos -->
+          <button onclick="audio.playNominal()" title="Sonido Nominal (Tecla C)" class="px-2.5 py-1.5 rounded-xl bg-nominal/15 hover:bg-nominal/30 border border-nominal/50 text-nominal font-mono text-xs font-bold transition active:scale-95">
+            Nominal
+          </button>
+          <button onclick="audio.playSuspense()" title="Sonido Suspenso" class="px-2.5 py-1.5 rounded-xl bg-caution/15 hover:bg-caution/30 border border-caution/50 text-caution font-mono text-xs font-bold transition active:scale-95">
+            Suspenso
+          </button>
+          <button onclick="audio.playAlert()" title="Sonido Alerta (sin restar vida)" class="px-2.5 py-1.5 rounded-xl bg-critical/15 hover:bg-critical/30 border border-critical/50 text-critical font-mono text-xs font-bold transition active:scale-95">
+            Alerta
+          </button>
+          <button id="btn-hud-beat" onclick="triggerBeat5s()" title="Beat rítmico moderno de 5 segundos" class="px-2.5 py-1.5 rounded-xl bg-telemetry/15 hover:bg-telemetry/30 border border-telemetry/50 text-telemetry font-mono text-xs font-bold transition active:scale-95 flex items-center gap-1.5">
+            <span>Audio 5s</span>
+          </button>
+
+          <!-- Silenciar -->
+          <button onclick="toggleMute()" title="Silenciar / Activar audio" class="p-1.5 rounded-xl bg-cardBg hover:bg-borderLine border border-borderLine text-telemetry transition" aria-label="Silenciar">
+            <svg id="icon-vol-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07"/>
+            </svg>
+            <svg id="icon-vol-off" class="w-4 h-4 hidden text-textMuted" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+            </svg>
+          </button>
+
+          <!-- Tripulación (6) -->
+          <button onclick="openCrewModal()" class="px-2.5 py-1.5 rounded-xl bg-cardBg hover:border-telemetry border border-borderLine text-textMain hover:text-telemetry font-mono text-xs font-bold transition">
+            TRIPULACIÓN (6)
+          </button>
+
+          <!-- Pantalla completa -->
+          <button onclick="toggleFullscreen()" title="Pantalla Completa (Tecla F)" class="p-1.5 rounded-xl bg-cardBg hover:bg-borderLine border border-borderLine text-textMuted hover:text-white transition" aria-label="Pantalla completa">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5h-4m4 0v-4m0 4l-5-5"/>
+            </svg>
+          </button>
+
+          <!-- Reiniciar Misión -->
+          <button onclick="openResetModal()" title="Reiniciar Misión" class="p-1.5 rounded-xl bg-cardBg hover:border-critical border border-borderLine text-textMuted hover:text-critical transition" aria-label="Reiniciar misión">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Pestañas rápidas de fase + barra de progreso -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5" id="phase-tabs">
+        <!-- Renderizado por JS -->
+      </div>
+      <div class="h-1 w-full bg-cardBg rounded-full overflow-hidden">
+        <div id="hud-progress-bar" class="h-full bg-telemetry transition-all duration-300" style="width: 14%;"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ESCENARIO PRINCIPAL -->
+  <main id="stage-wrapper" class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
+    <div id="slide-container" class="w-full">
+      <!-- Renderizado dinámico -->
+    </div>
+  </main>
+
+  <!-- BARRA DE NAVEGACIÓN INFERIOR (STICKY) -->
+  <footer class="sticky bottom-0 z-30 bg-panelBg/95 backdrop-blur-md border-t border-borderLine px-4 sm:px-6 py-3">
+    <div class="max-w-6xl mx-auto flex items-center justify-between gap-4">
+      <button id="btn-prev" onclick="goToSlide(state.currentSlide - 1)" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cardBg hover:bg-borderLine border border-borderLine text-textMain font-mono font-bold text-xs sm:text-sm transition disabled:opacity-30 disabled:cursor-not-allowed">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+        </svg>
+        <span>ANTERIOR</span>
+      </button>
+
+      <div class="text-center hidden sm:block">
+        <div id="footer-phase-title" class="font-mono text-xs font-bold text-telemetry uppercase tracking-wider"></div>
+        <div id="footer-counter" class="font-mono text-[11px] text-textMuted"></div>
+      </div>
+
+      <button id="btn-next" onclick="goToSlide(state.currentSlide + 1)" class="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-telemetry/20 hover:bg-telemetry/30 border border-telemetry/60 text-telemetry font-mono font-extrabold text-xs sm:text-sm transition disabled:opacity-30 disabled:cursor-not-allowed">
+        <span id="btn-next-label">SIGUIENTE</span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+        </svg>
+      </button>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * MOTOR DE AUDIO SINTETIZADO OFFLINE (WEB AUDIO API)
+     * Sin dependencias externas. Nominal, Suspenso, Alerta, Chicharra y Beat 5s.
+     * =========================================================================
+     */
+    class TelemetryAudio {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.isBeatPlaying = false;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playClick() {
+        if (this.muted) return;
+        try {
+          this.init();
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, now);
+          osc.frequency.exponentialRampToValueAtTime(440, now + 0.045);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.055);
+        } catch (e) {}
+      }
+
+      // Sonido verde: Confirmación nominal estilo NASA
+      playNominal() {
+        if (this.muted) return;
+        try {
+          this.init();
+          const now = this.ctx.currentTime;
+          const notes = [587.33, 880, 1174.66];
+          notes.forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.06);
+            gain.gain.setValueAtTime(0.14, now + i * 0.06);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.18);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + i * 0.06);
+            osc.stop(now + i * 0.06 + 0.2);
+          });
+        } catch (e) {}
+      }
+
+      // Sonido ámbar: Tensión / Suspenso de telemetría
+      playSuspense() {
+        if (this.muted) return;
+        try {
+          this.init();
+          const now = this.ctx.currentTime;
+          for (let i = 0; i < 6; i++) {
+            const t = now + i * 0.22;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(220 + i * 35, t);
+            gain.gain.setValueAtTime(0.11, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.2);
+          }
+        } catch (e) {}
+      }
+
+      // Sonido rojo: Alerta crítica de cabina + impacto
+      playAlert() {
+        if (this.muted) return;
+        try {
+          this.init();
+          const now = this.ctx.currentTime;
+          [0, 0.18, 0.36].forEach((offset) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(640, now + offset);
+            osc.frequency.linearRampToValueAtTime(320, now + offset + 0.14);
+            gain.gain.setValueAtTime(0.16, now + offset);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.16);
+          });
+        } catch (e) {}
+      }
+
+      // Chicharra cuando el reloj llega a 0
+      playBuzzer() {
+        if (this.muted) return;
+        try {
+          this.init();
+          const now = this.ctx.currentTime;
+          [145, 152].forEach((freq) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.16, now);
+            gain.gain.setValueAtTime(0.16, now + 0.5);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.72);
+          });
+        } catch (e) {}
+      }
+
+      // Beat rítmico moderno de 5 segundos para el módulo Artistas
+      playBeat5s(onDone) {
+        if (this.isBeatPlaying) return;
+        this.isBeatPlaying = true;
+        updateBeatButtonsUI();
+
+        try {
+          this.init();
+          const now = this.ctx.currentTime;
+          const bpm = 108;
+          const stepDur = 60 / bpm / 4;
+          const totalSteps = 36; // ~5 segundos
+
+          const nLen = Math.floor(this.ctx.sampleRate * 0.1);
+          const nBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+          const nData = nBuf.getChannelData(0);
+          for (let i = 0; i < nLen; i++) nData[i] = Math.random() * 2 - 1;
+
+          const synthLine = [
+            440, 0, 523.25, 0, 659.25, 0, 587.33, 523.25,
+            440, 0, 392, 0, 440, 0, 523.25, 0
+          ];
+
+          for (let s = 0; s < totalSteps; s++) {
+            const t = now + s * stepDur;
+            const bar = s % 16;
+
+            if (!this.muted) {
+              // Kick
+              if (bar % 4 === 0) {
+                const k = this.ctx.createOscillator();
+                const kg = this.ctx.createGain();
+                k.type = 'sine';
+                k.frequency.setValueAtTime(145, t);
+                k.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+                kg.gain.setValueAtTime(0.35, t);
+                kg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+                k.connect(kg);
+                kg.connect(this.ctx.destination);
+                k.start(t);
+                k.stop(t + 0.14);
+              }
+              // Snare sincopado
+              if (bar === 3 || bar === 6 || bar === 11 || bar === 14) {
+                const sn = this.ctx.createBufferSource();
+                sn.buffer = nBuf;
+                const hp = this.ctx.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.setValueAtTime(1200, t);
+                const sg = this.ctx.createGain();
+                sg.gain.setValueAtTime(0.18, t);
+                sg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+                sn.connect(hp);
+                hp.connect(sg);
+                sg.connect(this.ctx.destination);
+                sn.start(t);
+              }
+              // Melodía synth
+              const note = synthLine[bar];
+              if (note > 0) {
+                const sy = this.ctx.createOscillator();
+                const syg = this.ctx.createGain();
+                sy.type = 'sawtooth';
+                sy.frequency.setValueAtTime(note, t);
+                const lp = this.ctx.createBiquadFilter();
+                lp.type = 'lowpass';
+                lp.frequency.setValueAtTime(2000, t);
+                lp.frequency.exponentialRampToValueAtTime(420, t + 0.12);
+                syg.gain.setValueAtTime(0.1, t);
+                syg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+                sy.connect(lp);
+                lp.connect(syg);
+                syg.connect(this.ctx.destination);
+                sy.start(t);
+                sy.stop(t + 0.14);
+              }
+            }
+          }
+        } catch (e) {}
+
+        setTimeout(() => {
+          this.isBeatPlaying = false;
+          updateBeatButtonsUI();
+          if (onDone) onDone();
+        }, 5000);
+      }
+    }
+
+    const audio = new TelemetryAudio();
+
+    /**
+     * =========================================================================
+     * CATÁLOGO EXACTO DE FASES Y PREGUNTAS (ARTISTAS + IMPUESTOS)
+     * =========================================================================
+     */
+    const PHASES = [
+      { id: 0, short: '00 BRIEFING', title: 'BRIEFING INICIAL // STANDBY' },
+      { id: 1, short: '01 DESEMBARCO', title: 'DESEMBARCO // TURNO DEL PILOTO' },
+      { id: 2, short: '02 ARTISTAS I', title: 'MÓDULO 01 // ARTISTAS (1/2) — ESPECIALISTA 3' },
+      { id: 3, short: '03 ARTISTAS II', title: 'MÓDULO 01 // ARTISTAS (2/2) — ESPECIALISTA 4' },
+      { id: 4, short: '04 IMPUESTOS I', title: 'MÓDULO 02 // IMPUESTOS (1/2) — ESPECIALISTA 5' },
+      { id: 5, short: '05 IMPUESTOS II', title: 'MÓDULO 02 // IMPUESTOS (2/2) — ESPECIALISTA 6' },
+      { id: 6, short: '06 REPORTE', title: 'REPORTE FINAL DE TELEMETRÍA' }
+    ];
+
+    const LANDING_OPTIONS = [
+      {
+        key: 'A',
+        title: 'Lancha con motor a toda velocidad',
+        status: 'critical',
+        badge: 'TRAMPA // ALERTA CRÍTICA',
+        report: 'El ruido del motor alerta a toda la costa: ¡lluvia de flechas en la orilla! Se pierde automáticamente 1 vida de integridad, pero logran tocar tierra.'
+      },
+      {
+        key: 'B',
+        title: 'Lancha inflable remando en silencio de madrugada',
+        status: 'nominal',
+        badge: 'NOMINAL // SIGILO',
+        report: 'Desembarco silencioso exitoso en la zona de exclusión. Parámetros nominales y 0 vidas perdidas.'
+      },
+      {
+        key: 'C',
+        title: 'Dron de carga silencioso con paracaídas',
+        status: 'caution',
+        badge: 'PRECAUCIÓN // IMPACTO LEVE',
+        report: 'Aterrizaje forzoso en la arena por viento lateral. Sobrevivieron raspados pero conservan intactas sus vidas.'
+      }
+    ];
+
+    // Módulo 1: Artistas (8 preguntas exactas del cuaderno)
+    const ARTISTAS_META = [
+      { key: 'a1', num: 1, type: 'Cerrada', q: '¿Hay alguna persona encargada de realizar cantos o bailes?' },
+      { key: 'a2', num: 2, type: 'Frecuencia', q: '¿Con qué frecuencia realizan cantos o bailes?' },
+      { key: 'a3', num: 3, type: 'Cerrada', q: '¿Cualquier miembro puede crear cantos nuevos?' },
+      { key: 'a4', num: 4, type: 'Escala 1 al 5', q: '¿Qué tan importante es la danza y el canto en tu tribu? (Del 1 al 5, donde 1 es muy poco importante y 5 es muy importante)' },
+      { key: 'a5', num: 5, type: 'Abierta', q: '¿Cómo se dan cuenta que alguien tiene el talento para crear danza, música y pintura?' },
+      { key: 'a6', num: 6, type: 'Abierta', q: '¿Qué historia o canto crees que no debería olvidarse y por qué?' },
+      { key: 'a7', num: 7, type: 'Opción Múltiple', q: '¿En qué momento del día o del año tiene más importancia el acto?' },
+      { key: 'a8', num: 8, type: 'Escala Categórica', q: '¿Qué tanto respeto gana una persona por ser buena contando historias o creando arte?' }
+    ];
+
+    // Módulo 2: Impuestos (8 preguntas exactas del cuaderno)
+    const IMPUESTOS_META = [
+      { key: 'i1', num: 1, type: 'Abierta / Opinión', q: 'Si tuvieras un líder supremo al que tuvieras que darle una parte de tu caza/cosecha, ¿cuál sería tu opinión?' },
+      { key: 'i2', num: 2, type: 'Abierta / Reparto', q: '¿Qué parte de la caza se queda en la familia y qué parte se da a la tribu?' },
+      { key: 'i3', num: 3, type: 'Cerrada / Comparativa', q: 'Si un cazador caza más que el resto de la tribu, ¿se queda con más o tienen partes iguales?' },
+      { key: 'i4', num: 4, type: 'Cerrada', q: '¿Tienen un líder al que le dan una parte de la caza?' },
+      { key: 'i5', num: 5, type: 'Abierta / Organización', q: '¿Cómo se organizan para asegurar que los niños y los ancianos que no puedan cazar reciban comida y refugio?' },
+      { key: 'i6', num: 6, type: 'Abierta / Sanción', q: '¿Qué pasa si un integrante no aporta y se niega a dar cosas de la caza pero quiere beneficiarse de los demás?' },
+      { key: 'i7', num: 7, type: 'Escala / Porcentaje', q: '¿Qué porcentaje estarías dispuesto a dar de la caza?' },
+      { key: 'i8', num: 8, type: 'Cerrada / Disyuntiva', q: '¿Las personas que tienen una enfermedad tienen que cazar o la tribu los alimenta?' }
+    ];
+
+    const PERCENT_LEVELS = [
+      { label: 'Nada', pct: 0 },
+      { label: 'Muy poco', pct: 25 },
+      { label: 'La mitad', pct: 50 },
+      { label: 'Casi todo', pct: 75 },
+      { label: 'Todo', pct: 100 }
+    ];
+
+    function getInitialState() {
+      return {
+        currentSlide: 0,
+        lives: 3,
+        maxLives: 3,
+        landingChoice: null,
+        trapAlreadyFired: false,
+        // Respuestas Artistas
+        artistas: {
+          a1: null,
+          a2: null,
+          a3: null,
+          a4: null, // 1..5
+          a5Note: '',
+          a5Saved: false,
+          a6Note: '',
+          a6Saved: false,
+          a7: [], // multi-select array
+          a8: null
+        },
+        // Respuestas Impuestos
+        impuestos: {
+          i1Chip: null,
+          i1Note: '',
+          i2Chip: null,
+          i2Note: '',
+          i3: null,
+          i4: null,
+          i5Chip: null,
+          i5Note: '',
+          i6Chip: null,
+          i6Note: '',
+          i7: null,
+          i8: null
+        }
+      };
+    }
+
+    let state = getInitialState();
+
+    /**
+     * =========================================================================
+     * TEMPORIZADOR TÁCTICO
+     * =========================================================================
+     */
+    const timer = {
+      seconds: 15,
+      preset: 15,
+      running: false,
+      intervalId: null
+    };
+
+    function updateTimerUI() {
+      const display = document.getElementById('hud-timer-display');
+      const box = document.getElementById('hud-timer-box');
+      const playIcon = document.getElementById('icon-timer-play');
+      const pauseIcon = document.getElementById('icon-timer-pause');
+
+      display.textContent = `${timer.seconds}s`;
+      playIcon.classList.toggle('hidden', timer.running);
+      pauseIcon.classList.toggle('hidden', !timer.running);
+
+      display.classList.remove('text-textMain', 'text-caution', 'text-critical');
+      box.classList.remove('border-borderLine', 'border-caution', 'border-critical');
+
+      if (timer.seconds === 0) {
+        display.classList.add('text-critical');
+        box.classList.add('border-critical');
+      } else if (timer.seconds <= 5) {
+        display.classList.add('text-caution');
+        box.classList.add('border-caution');
+        box.classList.remove('timer-expired');
+      } else {
+        display.classList.add('text-textMain');
+        box.classList.add('border-borderLine');
+        box.classList.remove('timer-expired');
+      }
+    }
+
+    function stopTimer() {
+      timer.running = false;
+      clearInterval(timer.intervalId);
+      timer.intervalId = null;
+      updateTimerUI();
+    }
+
+    function startTimer() {
+      if (timer.running) return;
+      if (timer.seconds <= 0) timer.seconds = timer.preset;
+      timer.running = true;
+      updateTimerUI();
+
+      timer.intervalId = setInterval(() => {
+        timer.seconds -= 1;
+        if (timer.seconds <= 0) {
+          timer.seconds = 0;
+          stopTimer();
+          audio.playBuzzer();
+          const box = document.getElementById('hud-timer-box');
+          box.classList.remove('timer-expired');
+          void box.offsetWidth;
+          box.classList.add('timer-expired');
+        } else {
+          if (timer.seconds <= 5) audio.playClick();
+          updateTimerUI();
+        }
+      }, 1000);
+    }
+
+    function toggleTimer() {
+      audio.playClick();
+      if (timer.running) stopTimer();
+      else startTimer();
+    }
+
+    function setTimer(sec, autoStart = false) {
+      stopTimer();
+      timer.seconds = sec;
+      timer.preset = sec;
+      audio.playClick();
+      updateTimerUI();
+      if (autoStart) startTimer();
+    }
+
+    function resetTimer() {
+      stopTimer();
+      timer.seconds = timer.preset;
+      audio.playClick();
+      updateTimerUI();
+    }
+
+    /**
+     * =========================================================================
+     * SISTEMA DE ESTADO DINÁMICO Y VIDAS
+     * =========================================================================
+     */
+    let alertOverlayTimer = null;
+
+    function updateStatusHUD() {
+      const badge = document.getElementById('hud-status-badge');
+      const dot = document.getElementById('hud-status-dot');
+      const txt = document.getElementById('hud-status-text');
+      const bars = document.getElementById('hud-lives-bars');
+
+      // Reset classes
+      badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono text-xs font-extrabold tracking-wider';
+      dot.className = 'w-2.5 h-2.5 rounded-full';
+
+      if (state.lives >= 3) {
+        badge.classList.add('bg-nominal/15', 'border-nominal/60', 'text-nominal');
+        dot.classList.add('bg-nominal');
+        txt.textContent = 'NOMINAL';
+      } else if (state.lives === 2) {
+        badge.classList.add('bg-caution/15', 'border-caution/60', 'text-caution');
+        dot.classList.add('bg-caution');
+        txt.textContent = 'PRECAUCIÓN';
+      } else if (state.lives === 1) {
+        badge.classList.add('bg-critical/20', 'border-critical', 'text-critical', 'blink-critical');
+        dot.classList.add('bg-critical');
+        txt.textContent = 'ALERTA CRÍTICA';
+      } else {
+        badge.classList.add('bg-critical/25', 'border-critical', 'text-critical');
+        dot.classList.add('bg-critical');
+        txt.textContent = 'SEÑAL PERDIDA';
+      }
+
+      // 3 barras de integridad
+      let barsHtml = '';
+      for (let i = 1; i <= state.maxLives; i++) {
+        const active = i <= state.lives;
+        let activeColor = 'bg-nominal';
+        if (state.lives === 2) activeColor = 'bg-caution';
+        if (state.lives <= 1) activeColor = 'bg-critical';
+
+        barsHtml += `<span class="w-5 h-3 rounded-sm transition-all ${active ? activeColor : 'bg-borderLine/60'}"></span>`;
+      }
+      bars.innerHTML = barsHtml;
+    }
+
+    function triggerCriticalAlert() {
+      if (state.lives > 0) state.lives -= 1;
+      updateStatusHUD();
+      audio.playAlert();
+
+      const overlay = document.getElementById('critical-overlay');
+      const stage = document.getElementById('stage-wrapper');
+
+      stage.classList.remove('shake-alert');
+      void stage.offsetWidth;
+      stage.classList.add('shake-alert');
+
+      overlay.classList.remove('opacity-0');
+      overlay.classList.add('opacity-100');
+
+      clearTimeout(alertOverlayTimer);
+      alertOverlayTimer = setTimeout(() => {
+        overlay.classList.remove('opacity-100');
+        overlay.classList.add('opacity-0');
+        stage.classList.remove('shake-alert');
+      }, 900);
+
+      if (state.currentSlide === 6) render();
+    }
+
+    function addLife() {
+      if (state.lives < state.maxLives) {
+        state.lives += 1;
+        audio.playNominal();
+        updateStatusHUD();
+        if (state.currentSlide === 6) render();
+      }
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(box._t);
+      box._t = setTimeout(() => box.classList.add('hidden'), 2400);
+    }
+
+    function updateBeatButtonsUI() {
+      const hudBtn = document.getElementById('btn-hud-beat');
+      if (hudBtn) {
+        if (audio.isBeatPlaying) {
+          hudBtn.innerHTML = `
+            <span class="flex items-end gap-0.5 h-3.5">
+              <span class="w-0.5 bg-telemetry eq-bar" style="animation-delay:0s"></span>
+              <span class="w-0.5 bg-nominal eq-bar" style="animation-delay:0.12s"></span>
+              <span class="w-0.5 bg-telemetry eq-bar" style="animation-delay:0.22s"></span>
+            </span>
+            <span>5s...</span>
+          `;
+        } else {
+          hudBtn.innerHTML = `<span>Audio 5s</span>`;
+        }
+      }
+      const inlineBtn = document.getElementById('btn-inline-beat');
+      if (inlineBtn) {
+        inlineBtn.textContent = audio.isBeatPlaying ? 'REPRODUCIENDO AUDIO (5s)...' : 'DISPARAR AUDIO 5s PARA DEBATE';
+      }
+    }
+
+    function triggerBeat5s() {
+      audio.playBeat5s();
+    }
+
+    /**
+     * =========================================================================
+     * CONTADORES DE PROGRESO POR MÓDULO
+     * =========================================================================
+     */
+    function countArtistasRegistered() {
+      const a = state.artistas;
+      let n = 0;
+      if (a.a1) n++;
+      if (a.a2) n++;
+      if (a.a3) n++;
+      if (a.a4) n++;
+      if (a.a5Saved || a.a5Note.trim().length > 0) n++;
+      if (a.a6Saved || a.a6Note.trim().length > 0) n++;
+      if (a.a7.length > 0) n++;
+      if (a.a8) n++;
+      return n;
+    }
+
+    function countImpuestosRegistered() {
+      const i = state.impuestos;
+      let n = 0;
+      if (i.i1Chip || i.i1Note.trim().length > 0) n++;
+      if (i.i2Chip || i.i2Note.trim().length > 0) n++;
+      if (i.i3) n++;
+      if (i.i4) n++;
+      if (i.i5Chip || i.i5Note.trim().length > 0) n++;
+      if (i.i6Chip || i.i6Note.trim().length > 0) n++;
+      if (i.i7) n++;
+      if (i.i8) n++;
+      return n;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    /**
+     * =========================================================================
+     * RENDERIZADO DE LAS 7 PANTALLAS
+     * =========================================================================
+     */
+
+    // PANTALLA 0: BRIEFING INICIAL (STANDBY - CIAN)
+    function renderSlide0() {
+      return `
+        <div class="panel-enter grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div class="lg:col-span-7 space-y-5">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-telemetry/10 border border-telemetry/40 text-telemetry font-mono text-xs font-bold tracking-widest uppercase">
+              <span class="w-2 h-2 rounded-full bg-telemetry animate-ping"></span>
+              STANDBY // SISTEMA DE CONTROL DE TELEMETRÍA
+            </div>
+
+            <div class="space-y-2">
+              <h1 class="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-textMain leading-[1.06]">
+                MISIÓN <span class="text-telemetry">SENTINEL</span>
+              </h1>
+              <p class="font-mono text-sm sm:text-base text-nominal tracking-wide">
+                // PROTOCOLO DE INVESTIGACIÓN DE CAMPO: ARTISTAS E IMPUESTOS
+              </p>
+            </div>
+
+            <!-- 3 tarjetas compactas de reglas -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="telemetry-panel rounded-xl p-4 border-t-2 border-nominal space-y-1">
+                <div class="font-mono text-xs font-bold text-nominal">01 // INTEGRIDAD</div>
+                <div class="text-base font-extrabold text-textMain">3 Vidas Activas</div>
+                <p class="text-xs text-textMuted">Las malas decisiones disparan alerta crítica.</p>
+              </div>
+              <div class="telemetry-panel rounded-xl p-4 border-t-2 border-telemetry space-y-1">
+                <div class="font-mono text-xs font-bold text-telemetry">02 // MÓDULOS</div>
+                <div class="text-base font-extrabold text-textMain">2 Encuestas (16 P)</div>
+                <p class="text-xs text-textMuted">Artistas (8) e Impuestos (8) en vivo.</p>
+              </div>
+              <div class="telemetry-panel rounded-xl p-4 border-t-2 border-caution space-y-1">
+                <div class="font-mono text-xs font-bold text-caution">03 // DINÁMICA</div>
+                <div class="text-base font-extrabold text-textMain">El Salón Decide</div>
+                <p class="text-xs text-textMuted">Votación en tiempo real guiada por 6 conductores.</p>
+              </div>
+            </div>
+
+            <div class="pt-1 flex flex-col sm:flex-row gap-3">
+              <button onclick="goToSlide(1)" class="px-8 py-4 rounded-xl bg-telemetry hover:bg-cyan-300 text-spaceBg font-mono font-black text-base sm:text-lg tracking-wide transition glow-telemetry flex items-center justify-center gap-2.5 active:scale-95">
+                <span>INICIAR DESEMBARCO</span>
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+                </svg>
+              </button>
+              <button onclick="openCrewModal()" class="px-6 py-4 rounded-xl bg-cardBg hover:bg-borderLine border border-borderLine text-textMain font-mono font-bold text-sm transition">
+                VER TRIPULACIÓN (6)
+              </button>
+            </div>
+          </div>
+
+          <!-- Radar SVG animado en cian y verde -->
+          <div class="lg:col-span-5 flex justify-center">
+            <div class="telemetry-panel rounded-2xl p-5 w-full max-w-md space-y-3 border-telemetry/30">
+              <div class="flex items-center justify-between font-mono text-[11px]">
+                <span class="text-telemetry font-bold">ISLA SENTINEL DEL NORTE</span>
+                <span class="px-2 py-0.5 rounded bg-critical/20 border border-critical/50 text-critical font-bold">EXCLUSIÓN 5 KM</span>
+              </div>
+
+              <div class="flex justify-center">
+                <svg viewBox="0 0 320 320" class="w-60 h-60 sm:w-68 sm:h-68">
+                  <defs>
+                    <radialGradient id="nasaRadar" cx="50%" cy="50%" r="50%">
+                      <stop offset="0%" stop-color="#00D8FF" stop-opacity="0.42"/>
+                      <stop offset="100%" stop-color="#00E676" stop-opacity="0"/>
+                    </radialGradient>
+                  </defs>
+                  <circle cx="160" cy="160" r="144" fill="#070A0F" stroke="#00D8FF" stroke-opacity="0.35" stroke-width="1.5"/>
+                  <circle cx="160" cy="160" r="102" fill="none" stroke="#00D8FF" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="5 5"/>
+                  <circle cx="160" cy="160" r="60" fill="none" stroke="#00E676" stroke-opacity="0.3" stroke-width="1"/>
+                  <line x1="160" y1="16" x2="160" y2="304" stroke="#243044" stroke-width="1"/>
+                  <line x1="16" y1="160" x2="304" y2="160" stroke="#243044" stroke-width="1"/>
+
+                  <!-- Silueta topográfica de la isla -->
+                  <path d="M132 118 C150 100, 186 106, 198 128 C210 150, 204 184, 184 198 C164 212, 134 204, 120 184 C108 164, 114 132, 132 118 Z"
+                        fill="rgba(0, 230, 118, 0.14)" stroke="#00E676" stroke-width="2"/>
+                  <path d="M144 136 C158 130, 176 136, 182 152 C186 166, 174 180, 158 182 C142 184, 134 168, 136 154 Z"
+                        fill="rgba(0, 216, 255, 0.16)" stroke="#00D8FF" stroke-width="1.2"/>
+
+                  <!-- Barrido rotatorio -->
+                  <g class="radar-sweep">
+                    <path d="M160 160 L160 16 A144 144 0 0 1 285 88 Z" fill="url(#nasaRadar)"/>
+                    <line x1="160" y1="160" x2="160" y2="16" stroke="#00D8FF" stroke-width="2.2"/>
+                  </g>
+
+                  <circle cx="176" cy="148" r="4.5" fill="#00E676"/>
+                  <circle cx="145" cy="172" r="4" fill="#FFB300"/>
+                  <circle cx="160" cy="160" r="2.8" fill="#F8FAFC"/>
+                </svg>
+              </div>
+
+              <div class="pt-2 border-t border-borderLine flex items-center justify-between font-mono text-[11px] text-textMuted">
+                <span>COORD: 11°33'N 92°14'E</span>
+                <span class="text-nominal font-bold">ENLACE: ACTIVO</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // PANTALLA 1: DESEMBARCO (TURNO DEL PILOTO)
+    function renderSlide1() {
+      const selected = LANDING_OPTIONS.find((o) => o.key === state.landingChoice);
+
+      const cardsHtml = LANDING_OPTIONS.map((opt) => {
+        const isSel = state.landingChoice === opt.key;
+        let cardStyle = 'border-borderLine hover:border-telemetry/60';
+        let keyStyle = 'bg-panelBg text-telemetry border border-borderLine';
+        let badgeStyle = 'bg-panelBg text-textMuted border border-borderLine';
+
+        if (isSel) {
+          if (opt.status === 'critical') {
+            cardStyle = 'border-critical bg-critical/10 glow-critical';
+            keyStyle = 'bg-critical text-white';
+            badgeStyle = 'bg-critical/20 text-critical border border-critical/50';
+          } else if (opt.status === 'nominal') {
+            cardStyle = 'border-nominal bg-nominal/10 glow-nominal';
+            keyStyle = 'bg-nominal text-spaceBg';
+            badgeStyle = 'bg-nominal/20 text-nominal border border-nominal/50';
+          } else {
+            cardStyle = 'border-caution bg-caution/10 glow-caution';
+            keyStyle = 'bg-caution text-spaceBg';
+            badgeStyle = 'bg-caution/20 text-caution border border-caution/50';
+          }
+        }
+
+        return `
+          <button onclick="selectLanding('${opt.key}')" class="text-left telemetry-panel rounded-2xl p-6 border-2 transition-all flex flex-col justify-between gap-5 hover:-translate-y-0.5 ${cardStyle}">
+            <div class="flex items-center justify-between gap-2 w-full">
+              <span class="w-11 h-11 rounded-xl font-mono font-black text-xl flex items-center justify-center ${keyStyle}">
+                ${opt.key}
+              </span>
+              <span class="px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold uppercase ${badgeStyle}">
+                ${isSel ? opt.badge : 'VECTOR DISPONIBLE'}
+              </span>
+            </div>
+            <h3 class="text-xl sm:text-2xl font-extrabold text-textMain leading-snug">
+              ${opt.title}
+            </h3>
+          </button>
+        `;
+      }).join('');
+
+      let reportColors = { border: 'border-telemetry', label: 'text-telemetry' };
+      if (selected) {
+        if (selected.status === 'critical') reportColors = { border: 'border-critical bg-critical/10', label: 'text-critical' };
+        if (selected.status === 'nominal') reportColors = { border: 'border-nominal bg-nominal/10', label: 'text-nominal' };
+        if (selected.status === 'caution') reportColors = { border: 'border-caution bg-caution/10', label: 'text-caution' };
+      }
+
+      return `
+        <div class="panel-enter space-y-6">
+          <div class="space-y-2">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-telemetry/10 border border-telemetry/40 font-mono text-xs font-bold text-telemetry uppercase tracking-wider">
+              FASE 01 // DESEMBARCO — TURNO DEL PILOTO (INTEGRANTE 2)
+            </div>
+            <h2 class="text-3xl sm:text-4xl font-black text-textMain">
+              ¿Cómo cruzamos la zona prohibida para llegar a la isla?
+            </h2>
+            <p class="text-textMuted text-base sm:text-lg">
+              El salón vota levantando la mano por el vector de entrada A, B o C.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            ${cardsHtml}
+          </div>
+
+          ${selected ? `
+            <div class="panel-enter telemetry-panel rounded-2xl p-5 sm:p-6 border-l-4 ${reportColors.border} flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+              <div class="space-y-1">
+                <div class="font-mono text-xs font-extrabold uppercase tracking-widest ${reportColors.label}">
+                  REPORTE DE TELEMETRÍA // ${selected.badge}
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  ${selected.report}
+                </p>
+              </div>
+              <button onclick="goToSlide(2)" class="shrink-0 w-full md:w-auto px-6 py-3.5 rounded-xl bg-telemetry hover:bg-cyan-300 text-spaceBg font-mono font-black text-sm transition flex items-center justify-center gap-2">
+                <span>IR A MÓDULO 01: ARTISTAS</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+                </svg>
+              </button>
+            </div>
+          ` : `
+            <div class="telemetry-card rounded-xl p-4 text-center font-mono text-xs text-textMuted">
+              ESPERANDO VOTACIÓN DEL SALÓN PARA EJECUTAR MANIOBRA DE ATERRIZAJE...
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // PANTALLA 2: MÓDULO 1 — ARTISTAS (PARTE I: PREGUNTAS 1 A 4)
+    function renderSlide2() {
+      const a = state.artistas;
+      const scalePct = a.a4 ? (a.a4 / 5) * 100 : 0;
+
+      return `
+        <div class="panel-enter space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-caution/15 border border-caution/50 font-mono text-xs font-bold text-caution uppercase tracking-wider">
+                MÓDULO 01 // ARTISTAS (1/2) — ESPECIALISTA 3
+              </div>
+              <h2 class="text-2xl sm:text-3xl font-black text-textMain">Preguntas 1 a 4: Estructura, Frecuencia e Importancia</h2>
+            </div>
+            <div class="font-mono text-xs px-3 py-1.5 rounded-xl bg-cardBg border border-borderLine text-telemetry">
+              ARTISTAS: <strong class="text-textMain">${countArtistasRegistered()} / 8</strong>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3.5">
+            <!-- P1: Cerrada -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${a.a1 ? 'border-nominal/50' : ''}">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P01</span>
+                  <span class="text-textMuted uppercase">Cerrada (Dicotómica)</span>
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  ¿Hay alguna persona encargada de realizar cantos o bailes?
+                </p>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                ${['Sí', 'No'].map((opt) => `
+                  <button onclick="setArtista('a1', '${opt}')" class="flex-1 lg:flex-none px-7 py-3 rounded-xl font-mono font-extrabold text-sm transition border ${
+                    a.a1 === opt
+                      ? 'bg-nominal text-spaceBg border-nominal glow-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${opt}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- P2: Frecuencia -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3.5 ${a.a2 ? 'border-nominal/50' : ''}">
+              <div class="space-y-1.5">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P02</span>
+                  <span class="text-textMuted uppercase">Frecuencia</span>
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  ¿Con qué frecuencia realizan cantos o bailes?
+                </p>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                ${['Siempre', 'Casi siempre', 'A veces', 'Nunca'].map((opt) => `
+                  <button onclick="setArtista('a2', '${opt}')" class="px-4 py-3 rounded-xl font-semibold text-sm sm:text-base transition border ${
+                    a.a2 === opt
+                      ? 'bg-nominal text-spaceBg border-nominal font-extrabold glow-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${opt}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- P3: Cerrada -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${a.a3 ? 'border-nominal/50' : ''}">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P03</span>
+                  <span class="text-textMuted uppercase">Cerrada (Dicotómica)</span>
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  ¿Cualquier miembro puede crear cantos nuevos?
+                </p>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                ${['Sí', 'No'].map((opt) => `
+                  <button onclick="setArtista('a3', '${opt}')" class="flex-1 lg:flex-none px-7 py-3 rounded-xl font-mono font-extrabold text-sm transition border ${
+                    a.a3 === opt
+                      ? 'bg-nominal text-spaceBg border-nominal glow-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${opt}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- P4: Escala 1 al 5 -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3.5 ${a.a4 ? 'border-nominal/50' : ''}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P04</span>
+                  <span class="text-textMuted uppercase">Escala 1 al 5</span>
+                </div>
+                <span class="font-mono text-xs font-bold ${a.a4 ? 'text-nominal' : 'text-textMuted'}">
+                  ${a.a4 ? `NIVEL REGISTRADO: ${a.a4} / 5` : 'SELECCIONE NIVEL'}
+                </span>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿Qué tan importante es la danza y el canto en tu tribu? <span class="text-textMuted text-base font-normal">(Del 1 al 5, donde 1 es muy poco importante y 5 es muy importante)</span>
+              </p>
+
+              <!-- Barra de nivel luminosa -->
+              <div class="h-2.5 w-full bg-spaceBg rounded-full overflow-hidden border border-borderLine">
+                <div class="h-full bg-gradient-to-r from-caution via-telemetry to-nominal transition-all duration-300" style="width: ${scalePct}%;"></div>
+              </div>
+
+              <div class="grid grid-cols-5 gap-2 sm:gap-3">
+                ${[
+                  { n: 1, label: 'Muy poco' },
+                  { n: 2, label: 'Poco' },
+                  { n: 3, label: 'Moderado' },
+                  { n: 4, label: 'Importante' },
+                  { n: 5, label: 'Muy imp.' }
+                ].map((item) => `
+                  <button onclick="setArtista('a4', ${item.n})" class="py-3 px-1.5 rounded-xl border transition flex flex-col items-center justify-center ${
+                    a.a4 === item.n
+                      ? 'bg-telemetry text-spaceBg border-telemetry glow-telemetry font-black'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">
+                    <span class="font-mono text-xl sm:text-2xl font-black">${item.n}</span>
+                    <span class="text-[11px] font-semibold mt-0.5 ${a.a4 === item.n ? 'text-spaceBg' : 'text-textMuted'}">${item.label}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // PANTALLA 3: MÓDULO 1 — ARTISTAS (PARTE II: PREGUNTAS 5 A 8)
+    function renderSlide3() {
+      const a = state.artistas;
+      const p7Options = [
+        'Al caer la noche',
+        'Después de una buena caza',
+        'Cambio de estaciones',
+        'Eventos de vida',
+        'En cualquier momento'
+      ];
+
+      return `
+        <div class="panel-enter space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-caution/15 border border-caution/50 font-mono text-xs font-bold text-caution uppercase tracking-wider">
+                MÓDULO 01 // ARTISTAS (2/2) — ESPECIALISTA 4
+              </div>
+              <h2 class="text-2xl sm:text-3xl font-black text-textMain">Preguntas 5 a 8: Talento, Memoria y Prestigio</h2>
+            </div>
+            <div class="font-mono text-xs px-3 py-1.5 rounded-xl bg-cardBg border border-borderLine text-telemetry">
+              ARTISTAS: <strong class="text-textMain">${countArtistasRegistered()} / 8</strong>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3.5">
+            <!-- P5: Abierta -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${a.a5Saved ? 'border-nominal/50' : ''}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P05</span>
+                  <span class="text-textMuted uppercase">Abierta</span>
+                </div>
+                ${a.a5Saved ? '<span class="font-mono text-xs font-bold text-nominal">● REGISTRADA</span>' : ''}
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿Cómo se dan cuenta que alguien tiene el talento para crear danza, música y pintura?
+              </p>
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <input type="text" value="${escapeHtml(a.a5Note)}" oninput="updateArtistaNote('a5Note', this.value)" placeholder="Nota rápida de lo que opinó el salón (opcional)..." class="flex-1 px-4 py-2.5 rounded-xl bg-spaceBg border border-borderLine focus:border-telemetry focus:outline-none text-sm text-textMain placeholder:text-textMuted" />
+                <button onclick="markArtistaOpen('a5Saved')" class="px-5 py-2.5 rounded-xl font-mono font-bold text-xs sm:text-sm transition border ${
+                  a.a5Saved
+                    ? 'bg-nominal text-spaceBg border-nominal'
+                    : 'bg-telemetry/15 hover:bg-telemetry/30 text-telemetry border-telemetry/50'
+                }">
+                  ${a.a5Saved ? 'RESPUESTA REGISTRADA' : 'Registrar respuesta del salón'}
+                </button>
+              </div>
+            </div>
+
+            <!-- P6: Abierta + Sugerencia Audio 5s -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${a.a6Saved ? 'border-nominal/50' : ''}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P06</span>
+                  <span class="text-textMuted uppercase">Abierta</span>
+                </div>
+                <button id="btn-inline-beat" onclick="triggerBeat5s()" class="px-3 py-1 rounded-lg bg-caution/15 hover:bg-caution/30 border border-caution/50 text-caution font-mono text-xs font-bold transition">
+                  ${audio.isBeatPlaying ? 'REPRODUCIENDO AUDIO (5s)...' : 'DISPARAR AUDIO 5s PARA DEBATE'}
+                </button>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿Qué historia o canto crees que no debería olvidarse y por qué?
+              </p>
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <input type="text" value="${escapeHtml(a.a6Note)}" oninput="updateArtistaNote('a6Note', this.value)" placeholder="Idea principal del salón (opcional)..." class="flex-1 px-4 py-2.5 rounded-xl bg-spaceBg border border-borderLine focus:border-telemetry focus:outline-none text-sm text-textMain placeholder:text-textMuted" />
+                <button onclick="markArtistaOpen('a6Saved')" class="px-5 py-2.5 rounded-xl font-mono font-bold text-xs sm:text-sm transition border ${
+                  a.a6Saved
+                    ? 'bg-nominal text-spaceBg border-nominal'
+                    : 'bg-telemetry/15 hover:bg-telemetry/30 text-telemetry border-telemetry/50'
+                }">
+                  ${a.a6Saved ? 'RESPUESTA REGISTRADA' : 'Registrar respuesta del salón'}
+                </button>
+              </div>
+            </div>
+
+            <!-- P7: Opción Múltiple (selección múltiple permitida) -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${a.a7.length > 0 ? 'border-nominal/50' : ''}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P07</span>
+                  <span class="text-textMuted uppercase">Opción Múltiple (Puedes marcar varias)</span>
+                </div>
+                <span class="font-mono text-xs text-telemetry">${a.a7.length} seleccionadas</span>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿En qué momento del día o del año tiene más importancia el acto?
+              </p>
+              <div class="flex flex-wrap gap-2.5">
+                ${p7Options.map((opt) => {
+                  const active = a.a7.includes(opt);
+                  return `
+                    <button onclick="toggleArtistaMulti('${opt}')" class="px-4 py-2.5 rounded-xl text-sm sm:text-base font-semibold transition border flex items-center gap-2 ${
+                      active
+                        ? 'bg-nominal/20 border-nominal text-nominal font-bold'
+                        : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                    }">
+                      <span class="w-4 h-4 rounded border flex items-center justify-center text-xs ${active ? 'bg-nominal border-nominal text-spaceBg font-black' : 'border-textMuted'}">${active ? '✓' : ''}</span>
+                      <span>${opt}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- P8: Escala categórica -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${a.a8 ? 'border-nominal/50' : ''}">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P08</span>
+                  <span class="text-textMuted uppercase">Escala Categórica</span>
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  ¿Qué tanto respeto gana una persona por ser buena contando historias o creando arte?
+                </p>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                ${['Mucho', 'Poco', 'Nada'].map((opt) => `
+                  <button onclick="setArtista('a8', '${opt}')" class="flex-1 lg:flex-none px-6 py-3 rounded-xl font-mono font-extrabold text-sm transition border ${
+                    a.a8 === opt
+                      ? 'bg-nominal text-spaceBg border-nominal glow-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${opt}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // PANTALLA 4: MÓDULO 2 — IMPUESTOS (PARTE I: PREGUNTAS 1 A 4)
+    function renderSlide4() {
+      const imp = state.impuestos;
+
+      return `
+        <div class="panel-enter space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-telemetry/15 border border-telemetry/50 font-mono text-xs font-bold text-telemetry uppercase tracking-wider">
+                MÓDULO 02 // IMPUESTOS (1/2) — ESPECIALISTA 5
+              </div>
+              <h2 class="text-2xl sm:text-3xl font-black text-textMain">Preguntas 1 a 4: Liderazgo y Reparto de la Caza</h2>
+            </div>
+            <div class="font-mono text-xs px-3 py-1.5 rounded-xl bg-cardBg border border-borderLine text-telemetry">
+              IMPUESTOS: <strong class="text-textMain">${countImpuestosRegistered()} / 8</strong>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3.5">
+            <!-- I1: Abierta / Opinión -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${imp.i1Chip || imp.i1Note ? 'border-nominal/50' : ''}">
+              <div class="flex items-center gap-2 font-mono text-xs">
+                <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P01</span>
+                <span class="text-textMuted uppercase">Abierta / Opinión</span>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                Si tuvieras un líder supremo al que tuvieras que darle una parte de tu caza/cosecha, ¿cuál sería tu opinión?
+              </p>
+              <div class="flex flex-wrap gap-2">
+                ${['A favor', 'En contra', 'Depende del beneficio'].map((chip) => `
+                  <button onclick="setImpuesto('i1Chip', '${chip}')" class="px-4 py-2 rounded-xl text-sm font-bold transition border ${
+                    imp.i1Chip === chip
+                      ? 'bg-nominal text-spaceBg border-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${chip}</button>
+                `).join('')}
+              </div>
+              <input type="text" value="${escapeHtml(imp.i1Note)}" oninput="updateImpuestoNote('i1Note', this.value)" placeholder="Comentario breve del salón (opcional)..." class="w-full px-4 py-2 rounded-xl bg-spaceBg border border-borderLine focus:border-telemetry focus:outline-none text-sm text-textMain placeholder:text-textMuted" />
+            </div>
+
+            <!-- I2: Abierta / Reparto -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${imp.i2Chip || imp.i2Note ? 'border-nominal/50' : ''}">
+              <div class="flex items-center gap-2 font-mono text-xs">
+                <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P02</span>
+                <span class="text-textMuted uppercase">Abierta / Reparto</span>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿Qué parte de la caza se queda en la familia y qué parte se da a la tribu?
+              </p>
+              <div class="flex flex-wrap gap-2">
+                ${['Todo a la tribu', 'Mitad y mitad', 'Mayoría familia'].map((chip) => `
+                  <button onclick="setImpuesto('i2Chip', '${chip}')" class="px-4 py-2 rounded-xl text-sm font-bold transition border ${
+                    imp.i2Chip === chip
+                      ? 'bg-nominal text-spaceBg border-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${chip}</button>
+                `).join('')}
+              </div>
+              <input type="text" value="${escapeHtml(imp.i2Note)}" oninput="updateImpuestoNote('i2Note', this.value)" placeholder="Nota breve del reparto (opcional)..." class="w-full px-4 py-2 rounded-xl bg-spaceBg border border-borderLine focus:border-telemetry focus:outline-none text-sm text-textMain placeholder:text-textMuted" />
+            </div>
+
+            <!-- I3: Cerrada / Comparativa -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${imp.i3 ? 'border-nominal/50' : ''}">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P03</span>
+                  <span class="text-textMuted uppercase">Cerrada / Comparativa</span>
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  Si un cazador caza más que el resto de la tribu, ¿se queda con más o tienen partes iguales?
+                </p>
+              </div>
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                ${['Se queda con más', 'Tienen partes iguales'].map((opt) => `
+                  <button onclick="setImpuesto('i3', '${opt}')" class="px-5 py-3 rounded-xl font-bold text-sm transition border ${
+                    imp.i3 === opt
+                      ? 'bg-nominal text-spaceBg border-nominal glow-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${opt}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- I4: Cerrada -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${imp.i4 ? 'border-nominal/50' : ''}">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P04</span>
+                  <span class="text-textMuted uppercase">Cerrada</span>
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  ¿Tienen un líder al que le dan una parte de la caza?
+                </p>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                ${['Sí', 'No'].map((opt) => `
+                  <button onclick="setImpuesto('i4', '${opt}')" class="flex-1 lg:flex-none px-7 py-3 rounded-xl font-mono font-extrabold text-sm transition border ${
+                    imp.i4 === opt
+                      ? 'bg-nominal text-spaceBg border-nominal glow-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${opt}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // PANTALLA 5: MÓDULO 2 — IMPUESTOS (PARTE II: PREGUNTAS 5 A 8)
+    function renderSlide5() {
+      const imp = state.impuestos;
+      const pctObj = PERCENT_LEVELS.find((p) => p.label === imp.i7);
+      const pctWidth = pctObj ? pctObj.pct : 0;
+
+      return `
+        <div class="panel-enter space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-nominal/15 border border-nominal/50 font-mono text-xs font-bold text-nominal uppercase tracking-wider">
+                MÓDULO 02 // IMPUESTOS (2/2) — ESPECIALISTA 6
+              </div>
+              <h2 class="text-2xl sm:text-3xl font-black text-textMain">Preguntas 5 a 8: Protección Social, Sanción y Aporte</h2>
+            </div>
+            <div class="font-mono text-xs px-3 py-1.5 rounded-xl bg-cardBg border border-borderLine text-telemetry">
+              IMPUESTOS: <strong class="text-textMain">${countImpuestosRegistered()} / 8</strong>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3.5">
+            <!-- I5: Abierta / Organización -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${imp.i5Chip || imp.i5Note ? 'border-nominal/50' : ''}">
+              <div class="flex items-center gap-2 font-mono text-xs">
+                <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P05</span>
+                <span class="text-textMuted uppercase">Abierta / Organización</span>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿Cómo se organizan para asegurar que los niños y los ancianos que no puedan cazar reciban comida y refugio?
+              </p>
+              <div class="flex flex-wrap gap-2">
+                ${['Fondo común', 'Por familia', 'Prioridad en reparto'].map((chip) => `
+                  <button onclick="setImpuesto('i5Chip', '${chip}')" class="px-4 py-2 rounded-xl text-sm font-bold transition border ${
+                    imp.i5Chip === chip
+                      ? 'bg-nominal text-spaceBg border-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${chip}</button>
+                `).join('')}
+              </div>
+              <input type="text" value="${escapeHtml(imp.i5Note)}" oninput="updateImpuestoNote('i5Note', this.value)" placeholder="Nota breve de organización (opcional)..." class="w-full px-4 py-2 rounded-xl bg-spaceBg border border-borderLine focus:border-telemetry focus:outline-none text-sm text-textMain placeholder:text-textMuted" />
+            </div>
+
+            <!-- I6: Abierta / Sanción -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${imp.i6Chip || imp.i6Note ? 'border-nominal/50' : ''}">
+              <div class="flex items-center gap-2 font-mono text-xs">
+                <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P06</span>
+                <span class="text-textMuted uppercase">Abierta / Sanción</span>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿Qué pasa si un integrante no aporta y se niega a dar cosas de la caza pero quiere beneficiarse de los demás?
+              </p>
+              <div class="flex flex-wrap gap-2">
+                ${['Se le niega comida', 'Se le exige ayudar', 'Expulsión', 'Se le perdona'].map((chip) => `
+                  <button onclick="setImpuesto('i6Chip', '${chip}')" class="px-4 py-2 rounded-xl text-sm font-bold transition border ${
+                    imp.i6Chip === chip
+                      ? 'bg-caution text-spaceBg border-caution'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${chip}</button>
+                `).join('')}
+              </div>
+              <input type="text" value="${escapeHtml(imp.i6Note)}" oninput="updateImpuestoNote('i6Note', this.value)" placeholder="Nota breve sobre la sanción (opcional)..." class="w-full px-4 py-2 rounded-xl bg-spaceBg border border-borderLine focus:border-telemetry focus:outline-none text-sm text-textMain placeholder:text-textMuted" />
+            </div>
+
+            <!-- I7: Escala / Porcentaje con medidor visual -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 space-y-3 ${imp.i7 ? 'border-nominal/50' : ''}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P07</span>
+                  <span class="text-textMuted uppercase">Escala / Porcentaje</span>
+                </div>
+                <span class="font-mono text-xs font-bold ${imp.i7 ? 'text-telemetry' : 'text-textMuted'}">
+                  ${pctObj ? `APORTE: ${pctObj.label.toUpperCase()} (${pctObj.pct}%)` : 'SIN SELECCIÓN'}
+                </span>
+              </div>
+              <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                ¿Qué porcentaje estarías dispuesto a dar de la caza?
+              </p>
+
+              <!-- Medidor visual -->
+              <div class="h-2.5 w-full bg-spaceBg rounded-full overflow-hidden border border-borderLine">
+                <div class="h-full bg-gradient-to-r from-caution via-telemetry to-nominal transition-all duration-300" style="width: ${pctWidth}%;"></div>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                ${PERCENT_LEVELS.map((lvl) => `
+                  <button onclick="setImpuesto('i7', '${lvl.label}')" class="py-2.5 px-3 rounded-xl border font-bold text-sm transition flex flex-col items-center ${
+                    imp.i7 === lvl.label
+                      ? 'bg-telemetry text-spaceBg border-telemetry glow-telemetry'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">
+                    <span>${lvl.label}</span>
+                    <span class="font-mono text-[11px] ${imp.i7 === lvl.label ? 'text-spaceBg/80' : 'text-textMuted'}">${lvl.pct}%</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- I8: Cerrada / Disyuntiva -->
+            <div class="telemetry-panel rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${imp.i8 ? 'border-nominal/50' : ''}">
+              <div class="space-y-1.5 flex-1">
+                <div class="flex items-center gap-2 font-mono text-xs">
+                  <span class="px-2 py-0.5 rounded bg-telemetry/15 text-telemetry font-bold">P08</span>
+                  <span class="text-textMuted uppercase">Cerrada / Disyuntiva</span>
+                </div>
+                <p class="text-lg sm:text-xl font-bold text-textMain leading-snug">
+                  ¿Las personas que tienen una enfermedad tienen que cazar o la tribu los alimenta?
+                </p>
+              </div>
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                ${['Tienen que cazar', 'La tribu los alimenta'].map((opt) => `
+                  <button onclick="setImpuesto('i8', '${opt}')" class="px-5 py-3 rounded-xl font-bold text-sm transition border ${
+                    imp.i8 === opt
+                      ? 'bg-nominal text-spaceBg border-nominal glow-nominal'
+                      : 'bg-cardBg hover:border-telemetry text-textMain border-borderLine'
+                  }">${opt}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-1 flex justify-end">
+            <button onclick="goToSlide(6)" class="w-full sm:w-auto px-8 py-4 rounded-xl bg-nominal hover:bg-emerald-400 text-spaceBg font-mono font-black text-sm sm:text-base transition glow-nominal flex items-center justify-center gap-2">
+              <span>GENERAR REPORTE FINAL DE TELEMETRÍA</span>
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // PANTALLA 6: REPORTE FINAL DE TELEMETRÍA (EXTRACCIÓN COMPLETADA)
+    function renderSlide6() {
+      const survived = state.lives > 0;
+      const landing = LANDING_OPTIONS.find((o) => o.key === state.landingChoice);
+      const artCount = countArtistasRegistered();
+      const impCount = countImpuestosRegistered();
+
+      // Formatear respuestas para la tabla limpia
+      const a = state.artistas;
+      const artRows = [
+        { n: 1, q: ARTISTAS_META[0].q, val: a.a1 || 'Sin registrar' },
+        { n: 2, q: ARTISTAS_META[1].q, val: a.a2 || 'Sin registrar' },
+        { n: 3, q: ARTISTAS_META[2].q, val: a.a3 || 'Sin registrar' },
+        { n: 4, q: ARTISTAS_META[3].q, val: a.a4 ? `${a.a4} / 5` : 'Sin registrar' },
+        { n: 5, q: ARTISTAS_META[4].q, val: a.a5Note.trim() ? a.a5Note.trim() : (a.a5Saved ? 'Respondida en vivo' : 'Sin registrar') },
+        { n: 6, q: ARTISTAS_META[5].q, val: a.a6Note.trim() ? a.a6Note.trim() : (a.a6Saved ? 'Respondida en vivo' : 'Sin registrar') },
+        { n: 7, q: ARTISTAS_META[6].q, val: a.a7.length ? a.a7.join(', ') : 'Sin registrar' },
+        { n: 8, q: ARTISTAS_META[7].q, val: a.a8 || 'Sin registrar' }
+      ];
+
+      const imp = state.impuestos;
+      const formatOpen = (chip, note) => {
+        if (chip && note.trim()) return `${chip} — "${note.trim()}"`;
+        if (chip) return chip;
+        if (note.trim()) return note.trim();
+        return 'Sin registrar';
+      };
+
+      const impRows = [
+        { n: 1, q: IMPUESTOS_META[0].q, val: formatOpen(imp.i1Chip, imp.i1Note) },
+        { n: 2, q: IMPUESTOS_META[1].q, val: formatOpen(imp.i2Chip, imp.i2Note) },
+        { n: 3, q: IMPUESTOS_META[2].q, val: imp.i3 || 'Sin registrar' },
+        { n: 4, q: IMPUESTOS_META[3].q, val: imp.i4 || 'Sin registrar' },
+        { n: 5, q: IMPUESTOS_META[4].q, val: formatOpen(imp.i5Chip, imp.i5Note) },
+        { n: 6, q: IMPUESTOS_META[5].q, val: formatOpen(imp.i6Chip, imp.i6Note) },
+        { n: 7, q: IMPUESTOS_META[6].q, val: imp.i7 || 'Sin registrar' },
+        { n: 8, q: IMPUESTOS_META[7].q, val: imp.i8 || 'Sin registrar' }
+      ];
+
+      return `
+        <div class="panel-enter space-y-6">
+          <!-- Banner de Estatus Final -->
+          <div class="telemetry-panel rounded-2xl p-6 sm:p-7 border-2 ${survived ? 'border-nominal glow-nominal' : 'border-critical glow-critical'} flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="font-mono text-xs font-extrabold tracking-widest uppercase ${survived ? 'text-nominal' : 'text-critical'}">
+                EXTRACCIÓN COMPLETADA // ESTATUS FINAL DE MISIÓN
+              </div>
+              <h2 class="text-3xl sm:text-4xl lg:text-5xl font-black ${survived ? 'text-nominal' : 'text-critical'}">
+                ${survived ? 'MISIÓN CUMPLIDA' : 'RESCATE DE EMERGENCIA'}
+              </h2>
+              <p class="text-textMuted text-sm sm:text-base">
+                ${survived
+                  ? 'La tripulación completó el levantamiento de datos y salió de la zona de exclusión con integridad operativa.'
+                  : 'La integridad llegó a 0 vidas; el equipo activó extracción de emergencia pero logró transmitir los datos.'}
+              </p>
+            </div>
+            <button onclick="openResetModal()" class="shrink-0 px-5 py-3 rounded-xl bg-cardBg hover:border-telemetry border border-borderLine text-textMain font-mono font-bold text-xs sm:text-sm transition">
+              REINICIAR MISIÓN
+            </button>
+          </div>
+
+          <!-- 4 Tarjetas Resumen -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="telemetry-panel rounded-xl p-4 space-y-1">
+              <div class="font-mono text-[11px] text-textMuted uppercase">DESEMBARCO</div>
+              <div class="text-sm sm:text-base font-extrabold text-textMain leading-snug">
+                ${landing ? `Opción ${landing.key}: ${landing.title}` : 'No registrado'}
+              </div>
+            </div>
+            <div class="telemetry-panel rounded-xl p-4 space-y-1">
+              <div class="font-mono text-[11px] text-textMuted uppercase">VIDAS RESTANTES</div>
+              <div class="font-mono text-2xl sm:text-3xl font-black ${survived ? 'text-nominal' : 'text-critical'}">
+                ${state.lives} <span class="text-base text-textMuted">/ ${state.maxLives}</span>
+              </div>
+            </div>
+            <div class="telemetry-panel rounded-xl p-4 space-y-1">
+              <div class="font-mono text-[11px] text-caution uppercase">MÓDULO ARTISTAS</div>
+              <div class="font-mono text-2xl sm:text-3xl font-black text-textMain">
+                ${artCount} <span class="text-base text-textMuted">/ 8</span>
+              </div>
+            </div>
+            <div class="telemetry-panel rounded-xl p-4 space-y-1">
+              <div class="font-mono text-[11px] text-telemetry uppercase">MÓDULO IMPUESTOS</div>
+              <div class="font-mono text-2xl sm:text-3xl font-black text-textMain">
+                ${impCount} <span class="text-base text-textMuted">/ 8</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Listado limpio de resultados votados por el salón -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Resumen Artistas -->
+            <div class="telemetry-panel rounded-2xl p-5 space-y-3">
+              <div class="flex items-center justify-between border-b border-borderLine pb-2.5">
+                <span class="font-mono text-xs font-extrabold text-caution uppercase tracking-wider">REGISTRO // MÓDULO 01: ARTISTAS</span>
+                <span class="font-mono text-xs text-textMuted">${artCount}/8</span>
+              </div>
+              <div class="space-y-2.5">
+                ${artRows.map((r) => `
+                  <div class="telemetry-card rounded-xl p-3 space-y-1">
+                    <div class="text-xs text-textMuted leading-snug"><strong class="font-mono text-telemetry">P0${r.n}.</strong> ${r.q}</div>
+                    <div class="font-mono text-xs sm:text-sm font-bold ${r.val === 'Sin registrar' ? 'text-textMuted/60' : 'text-nominal'}">
+                      → ${escapeHtml(r.val)}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- Resumen Impuestos -->
+            <div class="telemetry-panel rounded-2xl p-5 space-y-3">
+              <div class="flex items-center justify-between border-b border-borderLine pb-2.5">
+                <span class="font-mono text-xs font-extrabold text-telemetry uppercase tracking-wider">REGISTRO // MÓDULO 02: IMPUESTOS</span>
+                <span class="font-mono text-xs text-textMuted">${impCount}/8</span>
+              </div>
+              <div class="space-y-2.5">
+                ${impRows.map((r) => `
+                  <div class="telemetry-card rounded-xl p-3 space-y-1">
+                    <div class="text-xs text-textMuted leading-snug"><strong class="font-mono text-telemetry">P0${r.n}.</strong> ${r.q}</div>
+                    <div class="font-mono text-xs sm:text-sm font-bold ${r.val === 'Sin registrar' ? 'text-textMuted/60' : 'text-nominal'}">
+                      → ${escapeHtml(r.val)}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * =========================================================================
+     * CONTROLADOR DE NAVEGACIÓN Y ACCIONES
+     * =========================================================================
+     */
+    function render() {
+      const container = document.getElementById('slide-container');
+      switch (state.currentSlide) {
+        case 0: container.innerHTML = renderSlide0(); break;
+        case 1: container.innerHTML = renderSlide1(); break;
+        case 2: container.innerHTML = renderSlide2(); break;
+        case 3: container.innerHTML = renderSlide3(); break;
+        case 4: container.innerHTML = renderSlide4(); break;
+        case 5: container.innerHTML = renderSlide5(); break;
+        case 6: container.innerHTML = renderSlide6(); break;
+      }
+      updateNavigationChrome();
+    }
+
+    function updateNavigationChrome() {
+      updateStatusHUD();
+      updateTimerUI();
+
+      // Barra de progreso
+      const pct = Math.round(((state.currentSlide + 1) / PHASES.length) * 100);
+      document.getElementById('hud-progress-bar').style.width = `${pct}%`;
+
+      // Pestañas rápidas de fase
+      const tabsEl = document.getElementById('phase-tabs');
+      tabsEl.innerHTML = PHASES.map((p) => {
+        const active = p.id === state.currentSlide;
+        return `
+          <button onclick="goToSlide(${p.id})" class="shrink-0 px-3 py-1 rounded-lg font-mono text-[11px] font-bold transition border ${
+            active
+              ? 'bg-telemetry/20 border-telemetry text-telemetry'
+              : 'bg-cardBg/70 border-borderLine text-textMuted hover:text-textMain hover:border-telemetry/40'
+          }">
+            ${p.short}
+          </button>
+        `;
+      }).join('');
+
+      // Footer
+      document.getElementById('btn-prev').disabled = state.currentSlide === 0;
+      document.getElementById('btn-next').disabled = state.currentSlide === PHASES.length - 1;
+      document.getElementById('btn-next-label').textContent = state.currentSlide === PHASES.length - 2 ? 'VER REPORTE' : 'SIGUIENTE';
+      document.getElementById('footer-phase-title').textContent = PHASES[state.currentSlide].title;
+      document.getElementById('footer-counter').textContent = `PANTALLA ${state.currentSlide + 1} DE ${PHASES.length}`;
+    }
+
+    function goToSlide(idx) {
+      if (idx < 0 || idx >= PHASES.length || idx === state.currentSlide) return;
+      stopTimer();
+      state.currentSlide = idx;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (idx === PHASES.length - 1) audio.playNominal();
+      else audio.playClick();
+      render();
+    }
+
+    function selectLanding(key) {
+      state.landingChoice = key;
+      const opt = LANDING_OPTIONS.find((o) => o.key === key);
+      if (opt.status === 'critical') {
+        if (!state.trapAlreadyFired) {
+          state.trapAlreadyFired = true;
+          triggerCriticalAlert();
+        } else {
+          audio.playAlert();
+        }
+      } else if (opt.status === 'nominal') {
+        audio.playNominal();
+      } else {
+        audio.playSuspense();
+      }
+      render();
+    }
+
+    function setArtista(field, val) {
+      state.artistas[field] = val;
+      audio.playNominal();
+      render();
+    }
+
+    function updateArtistaNote(field, val) {
+      state.artistas[field] = val;
+    }
+
+    function markArtistaOpen(savedField) {
+      state.artistas[savedField] = true;
+      audio.playNominal();
+      showToast('TELEMETRÍA // Respuesta del salón registrada');
+      render();
+    }
+
+    function toggleArtistaMulti(opt) {
+      const list = state.artistas.a7;
+      const idx = list.indexOf(opt);
+      if (idx >= 0) list.splice(idx, 1);
+      else list.push(opt);
+      audio.playClick();
+      render();
+    }
+
+    function setImpuesto(field, val) {
+      state.impuestos[field] = val;
+      audio.playNominal();
+      render();
+    }
+
+    function updateImpuestoNote(field, val) {
+      state.impuestos[field] = val;
+    }
+
+    // Modales y utilidades
+    function openCrewModal() {
+      audio.playClick();
+      const m = document.getElementById('crew-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeCrewModal() {
+      const m = document.getElementById('crew-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function openResetModal() {
+      audio.playClick();
+      const m = document.getElementById('reset-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeResetModal() {
+      const m = document.getElementById('reset-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function confirmResetMission() {
+      closeResetModal();
+      stopTimer();
+      timer.seconds = 15;
+      timer.preset = 15;
+      state = getInitialState();
+      audio.playNominal();
+      showToast('SISTEMA // Misión reiniciada a parámetros nominales');
+      render();
+    }
+
+    function toggleFullscreen() {
+      audio.playClick();
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    function toggleMute() {
+      audio.muted = !audio.muted;
+      document.getElementById('icon-vol-on').classList.toggle('hidden', audio.muted);
+      document.getElementById('icon-vol-off').classList.toggle('hidden', !audio.muted);
+      if (!audio.muted) audio.playClick();
+    }
+
+    /**
+     * =========================================================================
+     * ATAJOS DE TECLADO (IGNORADOS MIENTRAS SE ESCRIBE EN UN INPUT)
+     * =========================================================================
+     */
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea') return;
+
+      if (e.key === 'Escape') {
+        closeCrewModal();
+        closeResetModal();
+        return;
+      }
+
+      const crewOpen = !document.getElementById('crew-modal').classList.contains('hidden');
+      const resetOpen = !document.getElementById('reset-modal').classList.contains('hidden');
+      if (crewOpen || resetOpen) return;
+
+      const k = e.key.toLowerCase();
+      if (e.key === 'ArrowRight') goToSlide(state.currentSlide + 1);
+      else if (e.key === 'ArrowLeft') goToSlide(state.currentSlide - 1);
+      else if (k === 'x') triggerCriticalAlert();
+      else if (k === 'c') audio.playNominal();
+      else if (k === 't') toggleTimer();
+      else if (k === 'f') toggleFullscreen();
+    });
+
+    // Cerrar modales al hacer clic fuera
+    document.getElementById('crew-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'crew-modal') closeCrewModal();
+    });
+    document.getElementById('reset-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'reset-modal') closeResetModal();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      render();
+    });
+  </script>
+</body>
+</html>
